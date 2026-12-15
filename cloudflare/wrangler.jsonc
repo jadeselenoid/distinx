@@ -1,0 +1,8 @@
+{
+  "name": "distinx-hall",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "vars": {"SITE_ORIGIN": "https://jadeselenoid.github.io"},
+  "r2_buckets": [{"binding": "BUCKET", "bucket_name": "distinx-hall"}]
+}

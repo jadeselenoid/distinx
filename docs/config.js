@@ -1,0 +1,1 @@
+window.DISTINX_API = ''
