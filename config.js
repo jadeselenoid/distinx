@@ -1,0 +1,2 @@
+window.DISTINX_SUPABASE_URL = ''
+window.DISTINX_SUPABASE_KEY = ''
