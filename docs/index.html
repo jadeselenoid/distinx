@@ -151,8 +151,8 @@ async function openSprite(sprite){
     } catch (error) {
         if (!panel.open || request!==version) return
         $('words').textContent=(error.status===403)
-            ? 'Detail hanya bisa dibuka oleh pengirim atau Arbiters.'
-            : 'Detail gagal dimuat. Coba ketuk lagi.'
+            ? 'Detail only available to Arbiters.'
+            : 'Detail failed to load. Try again.'
     }
 }
 function show(edit){$('entry').hidden=!edit;$('card').hidden=edit;panel.classList.remove('bad');if(!panel.open)panel.showModal();panel.scrollTop=0}
