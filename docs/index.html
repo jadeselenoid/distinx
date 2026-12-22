@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>DISTINX FOREVER</title>
+<!doctype html><html lang="en" class="pending"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>DISTINX FOREVER</title>
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:linear-gradient(#6665,transparent 48%),repeating-linear-gradient(90deg,#0b0b0c 0 22px,#202021 22px 44px);font:700 18px "Arial Narrow","Nimbus Sans Narrow","Liberation Sans Narrow",Arial,sans-serif;color:#181619}
 main{width:min(89vw,1310px,136svh);display:grid;justify-items:center;gap:clamp(12px,3.6svh,40px);padding:4svh 0}
@@ -41,7 +41,31 @@ footer button{flex:1;padding:11px 5px;background:#19181a;color:white;border:2px 
     #close{width:44px;height:44px}
     h2{font-size:20px}
 }
+.pending main,.pending #plus{visibility:hidden}
+.locked main,.locked #plus{display:none}
+#tag{position:fixed;pointer-events:none;z-index:4;background:#111;color:white;border:1px solid #fffd;padding:5px 10px;box-shadow:0 3px 0 #0007;font:700 14px/1.25 Arial,sans-serif;max-width:min(260px,94vw);overflow-wrap:anywhere;text-align:center}
+#gate::backdrop{background:transparent}
+#gate{width:min(90vw,390px);border:2px solid #131313;box-shadow:0 6px 0 #0009,0 16px 48px #0007}
+#unlock{padding:30px clamp(16px,5vw,30px);gap:20px}
+#gate h2{font-size:30px}
+#unlock label{gap:8px;font-weight:400}
+#controls{display:flex;min-width:0;background:white;border:1px solid #888}
+#secret{border:none;font-family:Arial,sans-serif}
+#controls button{flex:0 0 44px;height:44px;display:grid;place-items:center}
+#controls svg{width:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#controls button:last-child{background:#171717;color:white}
+#eye[aria-pressed=false] line{display:none}
+#controls button:hover{color:#c67a2e}
+#controls:has([aria-invalid=true]){outline:3px solid #c33}
 </style>
+<div id="tag" hidden></div>
+<dialog id="gate" aria-labelledby="gateTitle">
+<form id="unlock"><h2 id="gateTitle">Password panel</h2>
+<label for="secret">Please enter the password</label>
+<div id="controls"><input id="secret" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" autofocus>
+<button type="button" id="eye" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg></button>
+<button aria-label="Enter" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12H20M13 5L20 12L13 19"/></svg></button></div>
+</form></dialog>
 <main><h1 aria-label="DISTINX FOREVER"><svg id="logo" viewBox="0 0 852 82" aria-hidden="true" fill="white" fill-rule="evenodd"></svg></h1><div id="hall-scroll" tabindex="0" aria-label="Choosing Ceremony hall"><div id="room"></div></div></main>
 <button id="plus" aria-label="Add your outlier sprite"></button>
 <dialog id="panel"><button id="close" aria-label="Close">×</button>
@@ -111,17 +135,53 @@ const slots=[[50,71],[26,79],[74,79],[42,71],[58,71],[17,91],[83,91],[34,73],[66
 for(const y of [52,36,20])for(const x of [46,54,38,62,31,69,18,82,11,89,4,96]){
  const d=Math.abs(50-x);slots.push([x,y+(d>40?12:d>35?8:d>25?4:d>15?2:0)])
 }
+const tag=$('tag')
+let target=null
+function hideName(){
+    target=null
+    tag.hidden=true
+}
+function positionName(){
+    if(!target || tag.hidden)return
+    const r=target.getBoundingClientRect()
+    const x=r.left+r.width/2
+    tag.style.left=Math.max(6,Math.min(innerWidth-tag.offsetWidth-6,x-tag.offsetWidth/2))+'px'
+    tag.style.top=Math.max(4,r.top-tag.offsetHeight-4)+'px'
+}
+async function showName(b,a){
+    target=b
+    tag.hidden=true
+    try{
+        if(!a.name && (!b.cached || Date.now()-b.cached.time>30000)){
+            b.loading ??= api('GET',a.id).then(({name})=>({name,time:Date.now()})).finally(()=>b.loading=null)
+            b.cached=await b.loading
+        }
+        const name=a.name||b.cached?.name
+        if(!name || target!==b)return
+        b.setAttribute('aria-label',name)
+        tag.textContent=name
+        tag.hidden=false
+        positionName()
+    }catch{if(target===b)hideName()}
+}
+window.addEventListener('resize',positionName)
+window.addEventListener('scroll',hideName,true)
 async function refresh(){
+if(locked)return
 let ticket=++serial,all=await api('GET');if(ticket!==serial)return
 let pages=Math.max(1,Math.ceil(all.length/slots.length)),page=Math.floor(Date.now()/12000)%pages
 let visible=all.slice(page*slots.length,(page+1)*slots.length)
 if(room.dataset.state===JSON.stringify(visible))return
-room.dataset.state=JSON.stringify(visible);room.replaceChildren()
+hideName();room.dataset.state=JSON.stringify(visible);room.replaceChildren()
 visible.forEach((a,i)=>{
 let [x,y]=slots[i],b=document.createElement('button');b.className='actor';b.style.cssText='left:'+x+'%;top:'+y+'%;--row:'+(a.row*100/9)+'%;animation-delay:-'+i*.08+'s'
 b.type='button'
 b.setAttribute('aria-label','Outlier '+(i+1))
-b.onclick=()=>openSprite(a)
+if(a.name)b.setAttribute('aria-label',a.name)
+b.onmouseenter=()=>showName(b,a)
+b.onfocus=()=>{if(b.matches(':focus-visible'))showName(b,a)}
+b.onmouseleave=b.onblur=()=>{if(target===b)hideName()}
+b.onclick=()=>{hideName();openSprite(a)}
 room.append(b)
 })
 }
@@ -181,7 +241,7 @@ if(remove&&!active){form(null);panel.close();return}
 setBusy(true)
 try{let data={name:$('oc').value.trim(),message:$('msg').value.trim(),photo,row:$('faction').selectedIndex+($('gender').selectedIndex?0:5)}
 if(!remove&&!data.message){$('msg').focus();return}
-await api(remove?'DELETE':active?'PUT':'POST',active?.id||'',remove?undefined:data);panel.close();await refresh()}
+await api(remove?'DELETE':active?'PUT':'POST',active?.id||'',remove?undefined:data);panel.close();room.removeAttribute("data-state");await refresh()}
 catch{panel.classList.add('bad')}finally{setBusy(false)}
 }
 $('entry').onsubmit=e=>{e.preventDefault();change(false)};$('del').onclick=$('remove').onclick=()=>change(true)
@@ -192,6 +252,59 @@ function centerHall(){
         hallScroll.scrollLeft=(hallScroll.scrollWidth-hallScroll.clientWidth)/2
     }
 }
+const deadline=Date.parse('2026-12-23T19:00:00+07:00')
+const gate=$('gate'), secret=$('secret'), eye=$('eye'), root=document.documentElement
+let locked=false, granted=false, timer
+function checkTime(){
+    clearTimeout(timer)
+    if(granted || locked)return
+    const remaining=deadline-Date.now()
+    if(remaining>0){
+        timer=setTimeout(checkTime,Math.min(remaining,60000))
+        return
+    }
+    locked=true
+    serial++
+    hideName()
+    if(panel.open)panel.close()
+    root.classList.add('locked')
+    gate.showModal()
+}
+gate.oncancel=e=>e.preventDefault()
+eye.onclick=()=>{
+    const reveal=secret.type==='password'
+    secret.type=reveal?'text':'password'
+    eye.setAttribute('aria-pressed',String(reveal))
+    eye.setAttribute('aria-label',reveal?'Hide password':'Show password')
+    secret.focus()
+}
+secret.oninput=()=>secret.removeAttribute('aria-invalid')
+$('unlock').onsubmit=async e=>{
+    e.preventDefault()
+    const value=secret.value
+    const encode=s=>new TextEncoder().encode(s)
+    const key=await crypto.subtle.importKey('raw',encode(value),'PBKDF2',false,['deriveBits'])
+    const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt:encode('distinx-20261223-7ab441d8')},key,256)
+    if(!locked || value!==secret.value)return
+    if(Array.from(new Uint8Array(bits),n=>n.toString(16).padStart(2,'0')).join('')!=='ce6e99b724c06e89bd6b0405f5739957fff8c690777c62002870d1e7b4158362'){
+        secret.setAttribute('aria-invalid','true')
+        secret.focus()
+        secret.select()
+        return
+    }
+    granted=true
+    locked=false
+    secret.value=''
+    gate.close()
+    root.classList.remove('locked')
+    centerHall()
+    sync()
+}
+checkTime()
+root.classList.remove('pending')
+window.addEventListener('pageshow',checkTime)
+window.addEventListener('focus',checkTime)
+document.addEventListener('visibilitychange',checkTime)
 centerHall()
 window.addEventListener('resize',centerHall)
 sync();setInterval(sync,5000);document.addEventListener('visibilitychange',sync);window.addEventListener('online',sync)
