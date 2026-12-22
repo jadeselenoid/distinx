@@ -148,41 +148,124 @@ function positionName(){
     tag.style.left=Math.max(6,Math.min(innerWidth-tag.offsetWidth-6,x-tag.offsetWidth/2))+'px'
     tag.style.top=Math.max(4,r.top-tag.offsetHeight-4)+'px'
 }
+const names=new Map(),pendingNames=new Map()
+function loadName(a){
+    if(!pendingNames.has(a.id)){
+        const request=api('GET',a.id).then(({name})=>{
+            if(name)names.set(a.id,{name,time:Date.now()})
+            return name
+        }).finally(()=>pendingNames.delete(a.id))
+        pendingNames.set(a.id,request)
+    }
+    return pendingNames.get(a.id)
+}
 async function showName(b,a){
     target=b
     tag.hidden=true
     try{
-        if(!a.name && (!b.cached || Date.now()-b.cached.time>30000)){
-            b.loading ??= api('GET',a.id).then(({name})=>({name,time:Date.now()})).finally(()=>b.loading=null)
-            b.cached=await b.loading
-        }
-        const name=a.name||b.cached?.name
+        const cached=names.get(a.id)
+        const name=a.name||cached?.name||await loadName(a)
         if(!name || target!==b)return
         b.setAttribute('aria-label',name)
         tag.textContent=name
         tag.hidden=false
         positionName()
+        if(!a.name && cached && Date.now()-cached.time>30000){
+            loadName(a).then(value=>{
+                if(value && target===b){
+                    b.setAttribute('aria-label',value)
+                    tag.textContent=value
+                    positionName()
+                }
+            }).catch(()=>{})
+        }
     }catch{if(target===b)hideName()}
 }
+// Only warm visible touch targets when the list omits names.
+const waiting=new Set()
+let fetching=0
+function warmNames(){
+    while(!locked && fetching<2 && waiting.size){
+        const b=waiting.values().next().value
+        waiting.delete(b)
+        const a=b.sprite
+        if(!b.isConnected || a.name || Date.now()-names.get(a.id)?.time<30000)continue
+        fetching++
+        loadName(a).catch(()=>{}).finally(()=>{fetching--;warmNames()})
+    }
+}
+const observer=navigator.maxTouchPoints && window.IntersectionObserver ?
+    new IntersectionObserver(entries=>{
+        for(const e of entries){
+            if(e.isIntersecting)waiting.add(e.target)
+            else waiting.delete(e.target)
+        }
+        warmNames()
+    }):null
+let finger=null,fadeTimer,ignoreClickUntil=0,lingerUntil=0
+function followFinger(){
+    if(!finger || locked)return
+    const b=document.elementFromPoint(finger.x,finger.y)?.closest('.actor')
+    if(b && room.contains(b)){
+        if(target!==b)showName(b,b.sprite)
+        else positionName()
+    }else if(target)positionName()
+}
+room.addEventListener('touchstart',e=>{
+    clearTimeout(fadeTimer)
+    ignoreClickUntil=0
+    hideName()
+    if(e.touches.length!==1){finger=null;return}
+    const {clientX:x,clientY:y}=e.touches[0]
+    finger={x,y,startX:x,startY:y,moved:false}
+    followFinger()
+},{passive:true})
+room.addEventListener('touchmove',e=>{
+    if(!finger)return
+    const {clientX:x,clientY:y}=e.touches[0]
+    finger.x=x
+    finger.y=y
+    if(Math.hypot(x-finger.startX,y-finger.startY)>=4)finger.moved=true
+    followFinger()
+},{passive:true})
+function endTouch(){
+    if(!finger)return
+    if(finger.moved)ignoreClickUntil=performance.now()+500
+    finger=null
+    lingerUntil=performance.now()+1600
+    fadeTimer=setTimeout(hideName,1600)
+}
+room.addEventListener('touchend',endTouch,{passive:true})
+room.addEventListener('touchcancel',endTouch,{passive:true})
 window.addEventListener('resize',positionName)
-window.addEventListener('scroll',hideName,true)
+window.addEventListener('scroll',()=>{
+    if(finger)followFinger()
+    else if(target && performance.now()<lingerUntil)positionName()
+    else hideName()
+},true)
 async function refresh(){
 if(locked)return
 let ticket=++serial,all=await api('GET');if(ticket!==serial)return
 let pages=Math.max(1,Math.ceil(all.length/slots.length)),page=Math.floor(Date.now()/12000)%pages
 let visible=all.slice(page*slots.length,(page+1)*slots.length)
 if(room.dataset.state===JSON.stringify(visible))return
+observer?.disconnect();waiting.clear()
 hideName();room.dataset.state=JSON.stringify(visible);room.replaceChildren()
 visible.forEach((a,i)=>{
 let [x,y]=slots[i],b=document.createElement('button');b.className='actor';b.style.cssText='left:'+x+'%;top:'+y+'%;--row:'+(a.row*100/9)+'%;animation-delay:-'+i*.08+'s'
 b.type='button'
 b.setAttribute('aria-label','Outlier '+(i+1))
 if(a.name)b.setAttribute('aria-label',a.name)
-b.onmouseenter=()=>showName(b,a)
-b.onfocus=()=>{if(b.matches(':focus-visible'))showName(b,a)}
-b.onmouseleave=b.onblur=()=>{if(target===b)hideName()}
-b.onclick=()=>{hideName();openSprite(a)}
+b.sprite=a
+b.onmouseenter=()=>{if(performance.now()>=ignoreClickUntil){clearTimeout(fadeTimer);return showName(b,a)}}
+b.onfocus=()=>{if(!finger && b.matches(':focus-visible'))showName(b,a)}
+b.onmouseleave=b.onblur=()=>{if(!finger && target===b && performance.now()>=ignoreClickUntil)hideName()}
+b.onclick=e=>{
+    if(e.detail && performance.now()<ignoreClickUntil)return
+    hideName();openSprite(a)
+}
 room.append(b)
+if(!a.name)observer?.observe(b)
 })
 }
 
@@ -241,7 +324,7 @@ if(remove&&!active){form(null);panel.close();return}
 setBusy(true)
 try{let data={name:$('oc').value.trim(),message:$('msg').value.trim(),photo,row:$('faction').selectedIndex+($('gender').selectedIndex?0:5)}
 if(!remove&&!data.message){$('msg').focus();return}
-await api(remove?'DELETE':active?'PUT':'POST',active?.id||'',remove?undefined:data);panel.close();room.removeAttribute("data-state");await refresh()}
+await api(remove?'DELETE':active?'PUT':'POST',active?.id||'',remove?undefined:data);panel.close();names.clear();room.removeAttribute("data-state");await refresh()}
 catch{panel.classList.add('bad')}finally{setBusy(false)}
 }
 $('entry').onsubmit=e=>{e.preventDefault();change(false)};$('del').onclick=$('remove').onclick=()=>change(true)
@@ -252,7 +335,7 @@ function centerHall(){
         hallScroll.scrollLeft=(hallScroll.scrollWidth-hallScroll.clientWidth)/2
     }
 }
-const deadline=Date.parse('2026-12-22T19:00:00+07:00')
+const deadline=Date.parse('2026-12-23T19:00:00+07:00')
 const gate=$('gate'), secret=$('secret'), eye=$('eye'), root=document.documentElement
 let locked=false, granted=false, timer
 function checkTime(){
